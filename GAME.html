@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Retro Race: Player vs AI</title>
+    <style>
+        body {
+            margin: 0;
+            background: #222;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            color: white;
+            font-family: 'Segoe UI', sans-serif;
+            overflow: hidden;
+        }
+        canvas {
+            border: 4px solid #444;
+            background: #333;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+        .ui {
+            position: absolute;
+            top: 20px;
+            text-align: center;
+            pointer-events: none;
+        }
+        .controls {
+            margin-top: 10px;
+            font-size: 0.8rem;
+            color: #aaa;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="ui">
+        <h2 id="msg">ГОНКА ДО ФИНИША</h2>
+        <div id="stats">Дистанция: 0 / 10000</div>
+        <div class="controls">Управление: СТРЕЛКИ</div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        canvas.width = 400;
+        canvas.height = 600;
+
+        const FINISH_LINE = 10000;
+        let gameActive = true;
+        let worldY = 0;
+
+        // Настройки дорожных полос
+        const laneWidth = canvas.width / 4;
+
+        // Объекты машин
+        const player = {
+            x: laneWidth * 1 + laneWidth/2 - 15,
+            y: 500,
+            w: 30,
+            h: 50,
+            color: '#ff4757',
+            speed: 0,
+            maxSpeed: 7,
+            acc: 0.2
+        };
+
+        const ai = {
+            x: laneWidth * 2 + laneWidth/2 - 15,
+            y: 500,
+            w: 30,
+            h: 50,
+            color: '#2e86de',
+            speed: 0,
+            maxSpeed: 6.8, // Чуть медленнее игрока для честности
+            acc: 0.15
+        };
+
+        const obstacles = [];
+        const keys = {};
+
+        // Случайные препятствия
+        function spawnObstacle() {
+            if (worldY < FINISH_LINE - 1000) {
+                const lane = Math.floor(Math.random() * 4);
+                obstacles.push({
+                    x: lane * laneWidth + laneWidth/2 - 20,
+                    y: -100,
+                    w: 40,
+                    h: 40,
+                    passed: false
+                });
+            }
+        }
+        setInterval(spawnObstacle, 1000);
+
+        window.addEventListener('keydown', e => keys[e.code] = true);
+        window.addEventListener('keyup', e => keys[e.code] = false);
+
+        function update() {
+            if (!gameActive) return;
+
+            // 1. Логика игрока
+            if (keys['ArrowUp']) player.speed = Math.min(player.speed + player.acc, player.maxSpeed);
+            else player.speed = Math.max(player.speed - player.acc, 0);
+
+            if (keys['ArrowLeft'] && player.x > 0) player.x -= 4;
+            if (keys['ArrowRight'] && player.x < canvas.width - player.w) player.x += 4;
+
+            // 2. Логика ИИ (простой автопилот)
+            ai.speed = Math.min(ai.speed + ai.acc, ai.maxSpeed);
+            
+            // ИИ "видит" препятствия в своей полосе
+            let obstacleInWay = obstacles.find(o => 
+                Math.abs(o.x - ai.x) < 40 && o.y > 100 && o.y < 450
+            );
+
+            if (obstacleInWay) {
+                if (ai.x > canvas.width / 2) ai.x -= 3;
+                else ai.x += 3;
+            }
+
+            // 3. Движение мира
+            worldY += player.speed;
+            document.getElementById('stats').innerText = `Дистанция: ${Math.floor(worldY)} / ${FINISH_LINE}`;
+
+            // Движение препятствий относительно игрока
+            obstacles.forEach(o => {
+                o.y += player.speed - 2; // Препятствия "едут" навстречу
+            });
+
+            // 4. Проверка столкновений
+            obstacles.forEach(o => {
+                if (checkCollision(player, o)) player.speed = 1;
+                if (checkCollision(ai, o)) ai.speed = 1;
+            });
+
+            // 5. Проверка финиша
+            if (worldY >= FINISH_LINE) {
+                gameActive = false;
+                document.getElementById('msg').innerText = "ИГРОК ПОБЕДИЛ! 🏆";
+            } else if (worldY + (ai.y - player.y) >= FINISH_LINE) { // Упрощенно для ИИ
+                 // В этой реализации ИИ привязан к позиции игрока для простоты отрисовки
+            }
+            
+            // Если ИИ уехал далеко вперед
+            ai.y -= (ai.speed - player.speed);
+            if (ai.y < 50 && gameActive) {
+                gameActive = false;
+                document.getElementById('msg').innerText = "ИИ ПОБЕДИЛ! 🤖";
+            }
+        }
+
+        function checkCollision(a, b) {
+            return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Рисуем дорогу
+            ctx.strokeStyle = "#555";
+            ctx.setLineDash([20, 20]);
+            for (let i = 1; i < 4; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * laneWidth, 0);
+                ctx.lineTo(i * laneWidth, canvas.height);
+                ctx.stroke();
+            }
+
+            // Рисуем препятствия
+            ctx.fillStyle = "#95a5a6";
+            ctx.setLineDash([]);
+            obstacles.forEach(o => {
+                ctx.fillRect(o.x, o.y, o.w, o.h);
+            });
+
+            // Финишная черта
+            if (worldY > FINISH_LINE - 800) {
+                ctx.fillStyle = "white";
+                let finishPos = 500 - (FINISH_LINE - worldY);
+                for(let i=0; i<8; i++) {
+                    for(let j=0; j<2; j++) {
+                        if((i+j)%2==0) ctx.fillRect(i*50, finishPos + j*25, 50, 25);
+                    }
+                }
+            }
+
+            // Машины
+            drawCar(player.x, player.y, player.color);
+            drawCar(ai.x, ai.y, ai.color);
+
+            requestAnimationFrame(() => {
+                update();
+                draw();
+            });
+        }
+
+        function drawCar(x, y, color) {
+            ctx.fillStyle = color;
+            ctx.fillRect(x, y, 30, 50); // Кузов
+            ctx.fillStyle = "black";
+            ctx.fillRect(x-5, y+5, 5, 10); // Колеса
+            ctx.fillRect(x+30, y+5, 5, 10);
+            ctx.fillRect(x-5, y+35, 5, 10);
+            ctx.fillRect(x+30, y+35, 5, 10);
+            ctx.fillStyle = "lightblue";
+            ctx.fillRect(x+5, y+10, 20, 10); // Стекло
+        }
+
+        draw();
+    </script>
+</body>
+</html>
